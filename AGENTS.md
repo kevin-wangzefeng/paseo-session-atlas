@@ -50,6 +50,14 @@ Repository guide for AI coding agents and human contributors working on **Sessio
   - `server/codex-import.ts` writes `plugin-data/session-atlas/import-log.json` and falls back to reading legacy `plugin-data/codex-sidebar/import-log.json` if the new file does not exist yet.
 - **Codex files are strictly read-only**: never write to Codex's `state_*.sqlite` or `.codex-global-state.json`. Validate SQLite columns before querying so Codex schema changes degrade cleanly.
 - **Worktrees are never blocked** by duplicate workspace policies.
+- **Switching plugin sources for local dev/debugging (`paseo plugin remove` wipes settings)**: During local development or debugging, switching `session-atlas` between a Git/registry source and a local directory checkout (in either direction) typically requires `paseo plugin remove session-atlas` + `paseo plugin install ...`. Because `paseo plugin remove` **deletes `~/.paseo/plugin-settings/session-atlas/`** (`organization.json`, `reservoir.json`, `archive-guard.json`, `registry.json`), always back up that directory first, reinstall, restore the backup, and reload:
+  ```bash
+  cp -a ~/.paseo/plugin-settings/session-atlas /tmp/session-atlas-settings-bak
+  paseo plugin remove session-atlas && paseo plugin install <new-source>
+  cp -a /tmp/session-atlas-settings-bak/. ~/.paseo/plugin-settings/session-atlas/
+  paseo plugin reload session-atlas
+  ```
+  When updating within the same Git/npm source without switching source type, prefer `paseo plugin update session-atlas` instead of `remove` + `install`.
 
 ## Verification Before Committing
 
