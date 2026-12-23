@@ -19,8 +19,8 @@ export interface PaseoDataClient {
     list(input: Record<string, never>): Promise<{
       entries: Array<{
         id: string;
-        projectDisplayName: string;
-        projectRootPath: string;
+        projectDisplayName: string | null;
+        projectRootPath: string | null;
         workspaceDirectory?: string | null;
         name: string;
         workspaceKind?: string;
@@ -62,8 +62,8 @@ async function loadWorkspaces(paseo: PaseoDataClient): Promise<[string, Workspac
     return result.entries.map((w): [string, WorkspaceInfo] => [
       w.id,
       {
-        projectName: w.projectDisplayName,
-        projectRoot: w.projectRootPath,
+        projectName: w.projectDisplayName ?? "",
+        projectRoot: w.projectRootPath ?? "",
         directory: w.workspaceDirectory ?? null,
         name: w.name,
         kind: w.workspaceKind,

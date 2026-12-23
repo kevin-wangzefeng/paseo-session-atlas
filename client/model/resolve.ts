@@ -106,7 +106,7 @@ export function resolveGroup(input: ResolveInput, registry: Registry): string {
   const ws = input.workspace;
   if (ws) {
     const known =
-      byName(ws.projectName, registry) ??
+      (ws.projectName ? byName(ws.projectName, registry) : null) ??
       (ws.projectRoot ? (underRoot(ws.projectRoot, registry) ?? byName(baseName(ws.projectRoot), registry)) : null);
     if (known) return known;
   }

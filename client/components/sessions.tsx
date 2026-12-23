@@ -11,6 +11,7 @@ import {
   type PluginSidebarViewProps,
 } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
+import { resolveSidebarHost } from "../model/sidebar-host.ts";
 import { preferences, type SidebarSettings } from "../../shared/preferences.ts";
 import { organizationSettings, type OrganizationSettings } from "../../shared/organization.ts";
 import { planMigration } from "../model/organization.ts";
@@ -85,6 +86,37 @@ const PAGE = 100;
 
 export function CodexSessions({ client, view }: { client: PluginClientContext; view: PluginSidebarViewProps }) {
   const { t } = useT();
+  const hosts = useHosts();
+  const [attempt, setAttempt] = useState(0);
+  const [owner, setOwner] = useState<{ serverId: string; label: string; client: PluginClientContext } | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const online = hosts.filter((h) => h.status === "online").map((h) => h.serverId).sort().join(",");
+  useEffect(() => {
+    let current = true;
+    setFailure(null);
+    client.paseo.hosts.list().then(
+      ({ self }) => { if (current) setOwner({ ...self, client }); },
+      (error) => { if (current) setFailure(String(error)); },
+    );
+    return () => { current = false; };
+  }, [client, online, attempt]);
+  const host = resolveSidebarHost(hosts, owner?.client === client ? owner : null);
+  if (!host) {
+    return (
+      <Pressable accessibilityRole="button" onPress={() => setAttempt((value) => value + 1)}>
+        <Text style={{ color: view.theme.colors.foreground, padding: 12 }}>
+          {failure ?? owner?.label ?? t("common.loading")} · {t("common.reload")}
+        </Text>
+      </Pressable>
+    );
+  }
+  return <HostSessions key={host.serverId} client={client} view={view} hostId={host.serverId} />;
+}
+
+function HostSessions({ client, view, hostId }: {
+  client: PluginClientContext; view: PluginSidebarViewProps; hostId: string;
+}) {
+  const { t } = useT();
   const projectSorts = useMemo<{ value: ProjectSort; label: string }[]>(
     () => [
       { value: "manual", label: t("sidebar.sortManual") },
@@ -102,8 +134,6 @@ export function CodexSessions({ client, view }: { client: PluginClientContext; v
     [t],
   );
   const { theme, navigation, active } = view;
-  const hosts = useHosts();
-  const hostId = hosts.find((h) => h.status === "online")?.serverId ?? null;
   const settings = useSettings(preferences);
   const orgSettings = useSettings(organizationSettings);
   const reservoirState = useSettings(reservoirSettings);
@@ -123,7 +153,7 @@ export function CodexSessions({ client, view }: { client: PluginClientContext; v
     [cacheState.status === "ready" ? cacheState.values.json : null],
   );
   const { sessions, data, error, refresh, complete, timings } = useSessions(client, hostId, rules, cache);
-  const live = useAgents({ where: (a) => !a.background });
+  const live = useAgents({ hosts: [hostId], where: (a) => !a.background });
   const liveById = useMemo(() => new Map<string, AgentRef>(live.map((ref) => [ref.id, ref])), [live]);
 
   const [opening, setOpening] = useState<string | null>(null);
@@ -170,7 +200,7 @@ export function CodexSessions({ client, view }: { client: PluginClientContext; v
     void orgSettings.save({ ...orgSettings.values, ...copied, migrated: true }, orgSettings.revision);
   }, [settings, orgSettings]);
 
-  const activeId = active.agent?.id ?? null;
+  const activeId = active.agent?.hostId === hostId ? active.agent.id : null;
   const liveSignature = useMemo(() => live.map((r) => r.id).sort().join(","), [live]);
   useEffect(() => {
     const timer = setTimeout(refresh, 400);
@@ -219,7 +249,7 @@ export function CodexSessions({ client, view }: { client: PluginClientContext; v
   );
   const layout = useMemo(() => buildLayout(sessions ?? [], layoutState, sorts), [sessions, layoutState, sorts]);
 
-  const workspaceRefs = useWorkspaces();
+  const workspaceRefs = useWorkspaces({ hosts: [hostId] });
   const workspaceRefById = useMemo(() => new Map(workspaceRefs.map((r) => [r.id, r])), [workspaceRefs]);
   const [openingWorkspace, setOpeningWorkspace] = useState<string | null>(null);
   useEffect(() => {
