@@ -79,6 +79,11 @@ export const en = {
     reservoirFooterAgentsView: "Cold Archive · AgentsView ({{count}})",
     reservoirFooterNative: "Cold Archive · Native ({{count}})",
     reservoirFooterOffline: "Cold Archive · Disconnected",
+    pendingReview: "Pending Review",
+    pendingReviewBadge: "⏳ Pending",
+    pendingReviewTip: "Pending review:\n{{files}}",
+    pendingReviewTipEmpty: "Pending review",
+    pendingReviewGroupCount: "{{count}} pending review",
   },
   search: {
     title: "Search sessions",
@@ -451,6 +456,11 @@ export const zhCN: StringShape<typeof en> = {
     reservoirFooterAgentsView: "储备库 · AgentsView（{{count}}）",
     reservoirFooterNative: "储备库 · 本机原生（{{count}}）",
     reservoirFooterOffline: "储备库 · 未连接",
+    pendingReview: "待审阅",
+    pendingReviewBadge: "⏳ 待审",
+    pendingReviewTip: "待审阅文件：\n{{files}}",
+    pendingReviewTipEmpty: "待审阅",
+    pendingReviewGroupCount: "{{count}} 个待审",
   },
   search: {
     title: "搜索会话",

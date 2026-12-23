@@ -150,23 +150,25 @@ export function TipBubble({
   colors: PluginSidebarViewProps["theme"]["colors"];
   below?: boolean;
 }) {
+  const multiline = text.includes("\n");
   return (
     <View
       pointerEvents="none"
       style={{
         position: "absolute",
         right: 6,
-        ...(below ? { bottom: -TIP_LINE } : { top: -TIP_LINE }),
+        ...(below || multiline ? { top: "100%", marginTop: 2 } : { top: -TIP_LINE }),
         zIndex: 40,
         paddingHorizontal: 6,
-        paddingVertical: 2,
+        paddingVertical: multiline ? 4 : 2,
         borderRadius: 5,
         borderWidth: 1,
         borderColor: colors.border,
         backgroundColor: colors.surface2,
+        ...(multiline ? { maxWidth: 260 } : {}),
       }}
     >
-      <Text numberOfLines={1} style={{ color: colors.foreground, fontSize: 11 }}>
+      <Text numberOfLines={multiline ? 6 : 1} style={{ color: colors.foreground, fontSize: 11, ...(multiline ? { lineHeight: 15 } : {}) }}>
         {text}
       </Text>
     </View>

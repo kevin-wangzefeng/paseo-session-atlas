@@ -1,10 +1,16 @@
-import { PINNED_GROUP } from "../../shared/constants.ts";
+import { PENDING_REVIEW_GROUP, PINNED_GROUP } from "../../shared/constants.ts";
 
-export { PINNED_GROUP };
+export { PENDING_REVIEW_GROUP, PINNED_GROUP };
 export const NO_PROJECT = "(无项目)";
 export const OTHER = "其他";
+export const REVIEW_STATUS_LABEL = "review_status";
+export const REVIEW_FILES_LABEL = "review_files";
 
 export const GROUP_LIMIT = 5;
+
+export interface PendingReview {
+  files: string[];
+}
 
 export interface Session {
   id: string;
@@ -21,6 +27,7 @@ export interface Session {
   provider: string;
   added: number;
   cwd: string;
+  pendingReview?: PendingReview;
 }
 
 export interface Group {
@@ -110,8 +117,51 @@ export function lastActive(agent: AgentLike): number {
   return parseTime(agent.lastActivityAt) || parseTime(agent.updatedAt);
 }
 
+/** Parses `review_status="pending"` and comma-separated `review_files` from agent labels. */
+export function parsePendingReview(labels: Readonly<Record<string, string>> | null | undefined): PendingReview | undefined {
+  if (!labels || labels[REVIEW_STATUS_LABEL] !== "pending") return undefined;
+  const raw = labels[REVIEW_FILES_LABEL] ?? "";
+  const seen = new Set<string>();
+  const files: string[] = [];
+  for (const part of raw.split(",")) {
+    const trimmed = part.trim();
+    if (trimmed && !seen.has(trimmed)) {
+      seen.add(trimmed);
+      files.push(trimmed);
+    }
+  }
+  return { files };
+}
+
+export function pendingReviewEqual(a: PendingReview | undefined, b: PendingReview | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  if (a.files.length !== b.files.length) return false;
+  for (let i = 0; i < a.files.length; i++) if (a.files[i] !== b.files[i]) return false;
+  return true;
+}
+
+/** Folds long absolute file paths for compact hover tooltips while keeping the repo/file tail readable. */
+export function formatReviewFile(file: string): string {
+  const homeFolded = file.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, "~");
+  const isHome = homeFolded.startsWith("~/");
+  const parts = homeFolded.split("/").filter(Boolean);
+  // Keep `~/a/b` or `/a/b/c` intact; fold deeper paths to `…/<last 3 segments>`.
+  if (isHome) {
+    if (parts.length <= 4) return homeFolded;
+    return `…/${parts.slice(-3).join("/")}`;
+  }
+  if (parts.length <= 3) return homeFolded;
+  return `…/${parts.slice(-3).join("/")}`;
+}
+
+export function formatReviewFiles(files: readonly string[]): string[] {
+  return files.map(formatReviewFile);
+}
+
 export function toSession(agent: AgentLike, group?: string, workspace = "", workspaceKind?: string): Session {
   const labels = agent.labels ?? {};
+  const pendingReview = parsePendingReview(labels);
   return {
     id: agent.id,
     title: (agent.title ?? "").trim() || "(无标题)",
@@ -127,6 +177,7 @@ export function toSession(agent: AgentLike, group?: string, workspace = "", work
     provider: (agent.provider ?? "").split("/")[0] || "unknown",
     added: Number(labels.codexProjectAdded) > 0 ? Number(labels.codexProjectAdded) : 0,
     cwd: agent.cwd ?? "",
+    ...(pendingReview ? { pendingReview } : {}),
   };
 }
 

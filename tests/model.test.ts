@@ -57,6 +57,27 @@ describe("toSession", () => {
     assert.equal(s.lastActivityAt, Date.parse("2026-12-02T00:00:00Z"));
     assert.equal(s.paseoArchived, true);
   });
+  test("parses pendingReview from review_status=pending and comma-separated review_files", () => {
+    const s = toSession(
+      agent("x", {
+        labels: {
+          codexGroup: "A",
+          review_status: "pending",
+          review_files: " /repo/kevin-brain/a.md , /repo/kevin-skill/b.md , /repo/kevin-brain/a.md , ",
+        },
+      }),
+    );
+    assert.deepEqual(s.pendingReview, { files: ["/repo/kevin-brain/a.md", "/repo/kevin-skill/b.md"] });
+
+    const noFiles = toSession(agent("y", { labels: { review_status: "pending" } }));
+    assert.deepEqual(noFiles.pendingReview, { files: [] });
+
+    const cleared = toSession(agent("z", { labels: { review_status: "", review_files: "/repo/a.md" } }));
+    assert.equal(cleared.pendingReview, undefined);
+
+    const otherStatus = toSession(agent("w", { labels: { review_status: "done", review_files: "/repo/a.md" } }));
+    assert.equal(otherStatus.pendingReview, undefined);
+  });
 });
 
 describe("buildGroups", () => {

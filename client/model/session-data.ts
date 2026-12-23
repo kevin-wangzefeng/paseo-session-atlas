@@ -41,6 +41,8 @@ export function dataSignature(data: SessionData): string {
       a.cwd ?? "",
       a.labels?.codexGroup ?? "",
       a.labels?.codexLastActive ?? "",
+      a.labels?.review_status ?? "",
+      a.labels?.review_files ?? "",
     );
   }
   for (const [id, w] of data.workspaces) parts.push(id, w.name ?? "", w.projectName, w.directory ?? "");
@@ -48,7 +50,15 @@ export function dataSignature(data: SessionData): string {
 }
 
 const CACHE_VERSION = 1;
-const KEPT_LABELS = ["codexGroup", "codexProject", "codexThread", "codexLastActive", "codexProjectAdded"] as const;
+const KEPT_LABELS = [
+  "codexGroup",
+  "codexProject",
+  "codexThread",
+  "codexLastActive",
+  "codexProjectAdded",
+  "review_status",
+  "review_files",
+] as const;
 
 function compactAgent(a: AgentLike): AgentLike {
   const labels: Record<string, string> = {};
@@ -102,6 +112,18 @@ export interface LiveAgentPatch {
   lastActivityAt?: string | null;
   lastUserMessageAt?: string | null;
   updatedAt?: string | null;
+  labels?: Readonly<Record<string, string>> | null;
+}
+
+function labelsEqual(
+  a: Readonly<Record<string, string>> | null | undefined,
+  b: Readonly<Record<string, string>> | null | undefined,
+): boolean {
+  const ka = a ? Object.keys(a) : [];
+  const kb = b ? Object.keys(b) : [];
+  if (ka.length !== kb.length) return false;
+  for (const k of ka) if (a![k] !== b![k]) return false;
+  return true;
 }
 
 export type AgentUpdateLike = { kind: "upsert"; agent: LiveAgentPatch } | { kind: "remove"; agentId: string } | { kind: string };
@@ -157,6 +179,10 @@ export function applyAgentTitleUpdate(data: SessionData | null, update: AgentUpd
   }
   if ("status" in agent && (existing.status ?? "") !== (agent.status ?? "")) {
     next.status = agent.status ?? null;
+    changed = true;
+  }
+  if ("labels" in agent && agent.labels !== undefined && !labelsEqual(existing.labels, agent.labels)) {
+    next.labels = agent.labels ? { ...agent.labels } : null;
     changed = true;
   }
   if (!changed) return { changed: false, data, needsRefresh: false };

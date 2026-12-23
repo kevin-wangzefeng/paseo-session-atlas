@@ -47,11 +47,13 @@ import { codexImport, codexLog, codexRepair, codexRepairs, codexThreads, codexUn
 import { reservoirColdArchive, reservoirSearch, reservoirSettings, reservoirStatus, type ColdSessionSummary, type ReservoirMode } from "../../shared/reservoir.ts";
 import { pruneRemovedIds } from "../model/cold-archive.ts";
 import { agentRename, titleError } from "../../shared/agent-rename.ts";
+import { verifyPendingReviews } from "../../shared/review-verify.ts";
 import { scratchEnsure } from "../../shared/scratch.ts";
 import { registrySettings } from "../../shared/registry.ts";
 import {
   NO_PROJECT,
   OTHER,
+  PENDING_REVIEW_GROUP,
   makeCompare,
   buildLayout,
   hideProject,
@@ -59,6 +61,7 @@ import {
   moveInOrder,
   pinProject,
   pinSession,
+  sortSessions,
   summaryKind,
   toSession,
   toggled,
@@ -218,6 +221,71 @@ export function CodexSessions({ client, view }: { client: PluginClientContext; v
     [values],
   );
   const layout = useMemo(() => buildLayout(sessions ?? [], layoutState, sorts), [sessions, layoutState, sorts]);
+
+  const [clearedReviewIds, setClearedReviewIds] = useState<ReadonlySet<string>>(() => new Set());
+  const pendingReviewCandidates = useMemo(
+    () => (sessions ?? []).filter((s) => s.pendingReview && s.pendingReview.files.length > 0),
+    [sessions],
+  );
+  const pendingReviewCandidatesRef = useRef(pendingReviewCandidates);
+  pendingReviewCandidatesRef.current = pendingReviewCandidates;
+  const pendingReviewSig = useMemo(
+    () => pendingReviewCandidates.map((s) => `${s.id}:${s.pendingReview!.files.join(",")}`).sort().join("|"),
+    [pendingReviewCandidates],
+  );
+  useEffect(() => {
+    if (!pendingReviewSig) {
+      setClearedReviewIds((prev) => (prev.size === 0 ? prev : new Set()));
+      return;
+    }
+    let cancelled = false;
+    const runVerify = async () => {
+      const items = pendingReviewCandidatesRef.current.map((s) => ({
+        agentId: s.id,
+        files: s.pendingReview!.files,
+      }));
+      if (items.length === 0) return;
+      try {
+        const res = await client.rpc(verifyPendingReviews, { items, clearCleanLabels: true });
+        if (cancelled) return;
+        const nextClean = new Set<string>();
+        let anyLabelsCleared = false;
+        for (const r of res.results) {
+          if (r.allClean) nextClean.add(r.agentId);
+          if (r.labelsCleared) anyLabelsCleared = true;
+        }
+        setClearedReviewIds((prev) => {
+          if (prev.size === nextClean.size && [...prev].every((id) => nextClean.has(id))) return prev;
+          return nextClean;
+        });
+        if (anyLabelsCleared) refresh();
+      } catch {
+        // Best-effort self-healing: keep label-based pending badges if git verification is unavailable.
+      }
+    };
+    void runVerify();
+    const timer = setInterval(() => void runVerify(), 10_000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [client, pendingReviewSig, refresh]);
+
+  const pendingReviewGroup = useMemo<Group | null>(() => {
+    const items = sortSessions(
+      (sessions ?? []).filter((s) => s.pendingReview && !clearedReviewIds.has(s.id)),
+      "activity",
+    );
+    if (items.length === 0) return null;
+    return {
+      key: PENDING_REVIEW_GROUP,
+      title: t("sidebar.pendingReview"),
+      items,
+      latest: items.reduce((m, s) => Math.max(m, s.lastActivityAt), 0),
+      added: 0,
+      pinned: false,
+    };
+  }, [sessions, clearedReviewIds, t]);
 
   const workspaceRefs = useWorkspaces();
   const workspaceRefById = useMemo(() => new Map(workspaceRefs.map((r) => [r.id, r])), [workspaceRefs]);
@@ -548,6 +616,7 @@ export function CodexSessions({ client, view }: { client: PluginClientContext; v
     busyId: busy,
     activeId,
     liveById,
+    clearedReviewIds,
     byWorkspace: settings.status === "ready" && settings.values.showWorkspaces,
     showCount: complete,
     onNewInProject: (name: string) => void openDefaultWorkspace(name),
@@ -596,12 +665,47 @@ export function CodexSessions({ client, view }: { client: PluginClientContext; v
     </>
   );
 
-  const pinnedSection = (
+  const pendingReviewSection = pendingReviewGroup ? (
     <Zone
       view={view}
       styles={styles}
       compact={compact}
       first
+      title={t("sidebar.pendingReview")}
+      count={pendingReviewGroup.items.length}
+      showCount={complete}
+      summary={summaryKind(pendingReviewGroup.items.map((x) => x.status))}
+      collapsed={zoneClosed("pendingReview")}
+      onToggle={() => toggleZone("pendingReview")}
+      sorts={[]}
+      empty=""
+      isEmpty={false}
+    >
+      <GroupView
+        {...common}
+        group={pendingReviewGroup}
+        mode="review"
+        collapsed={false}
+        expanded
+        manualProjects={false}
+        manualSessions={false}
+        onToggle={() => undefined}
+        onMore={() => undefined}
+        onPinProject={() => undefined}
+        onHideProject={() => undefined}
+        onMoveProject={() => undefined}
+        onMoveSession={() => undefined}
+        onReorderSession={() => undefined}
+      />
+    </Zone>
+  ) : null;
+
+  const pinnedSection = (
+    <Zone
+      view={view}
+      styles={styles}
+      compact={compact}
+      first={!pendingReviewGroup}
       title={t("sidebar.pinned")}
       count={layout.pinned?.items.length ?? 0}
       showCount={complete}
@@ -823,6 +927,7 @@ export function CodexSessions({ client, view }: { client: PluginClientContext; v
               scrollEventThrottle={50}
             >
               {statusBanners}
+              {pendingReviewSection}
               {pinnedSection}
               <View style={{ marginTop: 8, paddingTop: 6, borderTopWidth: 1, borderTopColor: theme.colors.border, paddingHorizontal: PAD, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                 <Text style={{ fontSize: 11, fontWeight: "600", color: theme.colors.foregroundMuted }}>
@@ -923,6 +1028,7 @@ export function CodexSessions({ client, view }: { client: PluginClientContext; v
               scrollEventThrottle={50}
             >
               {statusBanners}
+              {pendingReviewSection}
               {pinnedSection}
               <Zone
                 view={view}

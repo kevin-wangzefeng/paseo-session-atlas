@@ -24,8 +24,24 @@ describe("cache", () => {
     assert.deepEqual(resolveSessions(back, EMPTY_RULES).map((s) => [s.id, s.group]), [["a", "P"], ["b", "P"]]);
   });
   test("keeps only the labels it uses, so the saved copy stays small", () => {
-    const back = decodeCache(encodeCache("h1", data()), "h1");
-    assert.deepEqual(Object.keys(back?.agents[0].labels ?? {}).sort(), ["codexGroup", "codexLastActive"]);
+    const withReview = data();
+    withReview.agents[0] = {
+      ...withReview.agents[0],
+      labels: {
+        ...withReview.agents[0].labels,
+        review_status: "pending",
+        review_files: "/repo/a.md,/repo/b.md",
+      },
+    };
+    const back = decodeCache(encodeCache("h1", withReview), "h1");
+    assert.deepEqual(Object.keys(back?.agents[0].labels ?? {}).sort(), [
+      "codexGroup",
+      "codexLastActive",
+      "review_files",
+      "review_status",
+    ]);
+    assert.equal(back?.agents[0].labels?.review_status, "pending");
+    assert.equal(back?.agents[0].labels?.review_files, "/repo/a.md,/repo/b.md");
   });
   test("a copy from another host, an old format or garbage is ignored", () => {
     const text = encodeCache("h1", data());
@@ -48,6 +64,18 @@ describe("dataSignature", () => {
     const fewer = data();
     fewer.agents = fewer.agents.slice(0, 1);
     assert.notEqual(dataSignature(data()), dataSignature(fewer));
+    const pending = data();
+    pending.agents[0] = {
+      ...pending.agents[0],
+      labels: { ...pending.agents[0].labels, review_status: "pending", review_files: "/repo/a.md" },
+    };
+    assert.notEqual(dataSignature(data()), dataSignature(pending));
+    const pendingMore = data();
+    pendingMore.agents[0] = {
+      ...pendingMore.agents[0],
+      labels: { ...pendingMore.agents[0].labels, review_status: "pending", review_files: "/repo/a.md,/repo/b.md" },
+    };
+    assert.notEqual(dataSignature(pending), dataSignature(pendingMore));
   });
 });
 
@@ -106,6 +134,40 @@ describe("applyAgentTitleUpdate", () => {
     assert.equal(res.data?.agents[0].lastUserMessageAt, "2026-12-19T16:00:00Z");
     assert.equal(res.data?.agents[0].archivedAt, null);
     assert.equal(res.data?.agents[0].status, "running");
+  });
+
+  test("patches live review labels in place for instant badge updates and clears them when removed", () => {
+    const before = data();
+    const setRes = applyAgentTitleUpdate(before, {
+      kind: "upsert",
+      agent: {
+        id: "a",
+        labels: { ...before.agents[0].labels, review_status: "pending", review_files: "/repo/a.md" },
+      },
+    });
+    assert.equal(setRes.changed, true);
+    assert.equal(setRes.data.agents[0].labels?.review_status, "pending");
+    assert.equal(setRes.data.agents[0].labels?.review_files, "/repo/a.md");
+    assert.equal(before.agents[0].labels?.review_status, undefined);
+
+    const noopRes = applyAgentTitleUpdate(setRes.data, {
+      kind: "upsert",
+      agent: {
+        id: "a",
+        labels: { ...setRes.data.agents[0].labels },
+      },
+    });
+    assert.equal(noopRes.changed, false);
+
+    const clearRes = applyAgentTitleUpdate(setRes.data, {
+      kind: "upsert",
+      agent: {
+        id: "a",
+        labels: { codexGroup: "P", codexLastActive: "1700", other: "x" },
+      },
+    });
+    assert.equal(clearRes.changed, true);
+    assert.equal(clearRes.data.agents[0].labels?.review_status, undefined);
   });
 });
 
